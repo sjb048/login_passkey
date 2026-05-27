@@ -32,7 +32,7 @@ public record RegistrationOptionsResult(
     string DisplayName, // e.g. "Alice Smith"
     bool RequireResidentKey,
     IReadOnlyList<ExcludeCredentialDto> ExcludeCredentials); // e.g. ["-7"] for ES256;
-    public record ExcludeCredentialDto(string Id, string Type = "public-key");
+public record ExcludeCredentialDto(string Id, string Type = "public-key");
 
     // This object is passed directly to navigator.credentials.get()
 public record AssertionOptionsResult(

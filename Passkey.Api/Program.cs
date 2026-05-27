@@ -31,14 +31,21 @@ builder.Services.AddScoped<ITokenService, JwtTokenService>();
 // ── 4. Fido2NetLib ────────────────────────────────────────────────────────────
 // ServerDomain MUST match the domain your frontend runs on (e.g. "localhost")
 // Origins MUST include the full origin of your frontend (scheme + domain + port)
-builder.Services.AddFido2(opt =>
-{
-    opt.ServerDomain = cfg["Fido2:ServerDomain"]!;
-    opt.ServerName   = cfg["Fido2:ServerName"]!;
-    opt.Origins      = cfg.GetSection("Fido2:Origins").Get<HashSet<string>>()!;
-    opt.TimestampDriftTolerance = 300_000; // allow 5 min clock drift between client and server
-});
+// builder.Services.AddFido2(opt =>
+// {
+//     opt.ServerDomain = cfg["Fido2:ServerDomain"]!;
+//     opt.ServerName   = cfg["Fido2:ServerName"]!;
+//     opt.Origins      = cfg.GetSection("Fido2:Origins").Get<HashSet<string>>()!;
+//     opt.TimestampDriftTolerance = 300_000; // allow 5 min clock drift between client and server
+// });
 
+builder.Services.AddFido2(options =>
+{
+    options.ServerDomain = cfg["Fido2:ServerDomain"]!;
+    options.ServerName = cfg["Fido2:ServerName"]!;
+    options.Origins = cfg.GetSection("Fido2:Origins").Get<HashSet<string>>()!;
+    options.TimestampDriftTolerance = 300_000;
+});
 // ── 5. JWT ─── 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -71,21 +78,26 @@ builder.Services.AddSwaggerGen();
 // ── 7. Background job: purge expired challenges ────────────────────────────────
 builder.Services.AddHostedService<ChallengePurgeService>();
 
+builder.Services.AddHealthChecks(); 
 var app = builder.Build();
+
 
 // ── 8. Middleware pipeline (ORDER MATTERS) ──────
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+   
     // Auto-apply migrations on startup in development only
-    using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    // using var scope = app.Services.CreateScope();
+    // await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
 }
 
-app.UseHttpsRedirection();
+// app.UseHttpsRedirection();
 app.UseCors();               // must be before UseAuthentication
 app.UseAuthentication();     // reads JWT from Authorization header
 app.UseAuthorization();      // checks [Authorize] attributes
+app.MapHealthChecks("/health");       // add this
+
 app.MapControllers();
 app.Run();
 

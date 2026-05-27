@@ -1,13 +1,14 @@
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 using Passkey.Api.Application.DTOs;
 using Passkey.Api.Application.Interfaces;
-using Passkey.Api.Domain.Entities; 
+using Passkey.Api.Domain.Entities;
 
 namespace Passkey.Api.Application.Services;
-public class PasskeyService : IPasskeyService
+public sealed class PasskeyService : IPasskeyService
 {
     private readonly IFido2 _fido2;
     private readonly IUserRepository _users;
@@ -47,46 +48,55 @@ public class PasskeyService : IPasskeyService
         var userHandle = Guid.NewGuid().ToByteArray();
         var fidoUser = new Fido2User
         {
-            DisplayName = req.Email,  // shown in the device prompt during registration
+            Id = userHandle,
             Name = req.Username,
-            Id = userHandle
+            DisplayName = req.Email  // shown in the device prompt during registration
+            
         };
 
-        var existingUser = await _users.FindbyEmailAsync(req.Email, ct);
+        var existingUser = await _users.FindByEmailAsync(req.Email, ct);
+
         var excludeCredentials = existingUser is null
             ? Array.Empty<PublicKeyCredentialDescriptor>()
             : (await _credentials.GetByUserIdAsync(existingUser.Id, ct))
                 .Select(c => new PublicKeyCredentialDescriptor(c.CredentialId))
                 .ToArray();
 
-        // Fido2NetLib generates the challenge bytes and options structure
-        var options = _fido2.RequestNewCredential(
-            fidoUser,
-            excludeCredentials,
-            new AuthenticatorSelection
+        // Fido2NetLib v4: RequestNewCredential is synchronous and uses RequestNewCredentialParams
+        var options = _fido2.RequestNewCredential(new RequestNewCredentialParams
+        {
+            User = fidoUser,
+            ExcludeCredentials = excludeCredentials,
+            AuthenticatorSelection = new AuthenticatorSelection
             {
-                ResidentKey = ResidentKeyRequirement.Required,     // required for passkeys (discoverable)
-                UserVerification = UserVerificationRequirement.Required  // require PIN/biometric
+                ResidentKey = ResidentKeyRequirement.Required,
+                UserVerification = UserVerificationRequirement.Required
             },
-            AttestationConveyancePreference.None);  // "None" = don't verify device model (simpler)
+            AttestationPreference = AttestationConveyancePreference.None
+            // "None" = don't verify device model (simpler)
+        });
 
-    // Save challenge to DB so we can verify it in step 2
-        var challenge = AuthChallenge.Create(options.Challenge, ChallengeType.Registration);
+        // Store the FULL serialized options so we can reconstruct them in step 2.
+        // Fido2NetLib v4 MakeNewCredentialAsync requires the original CredentialCreateOptions
+        // object (not just the challenge bytes) in order to verify rpId, user, pubKeyCredParams, etc.
+        var challenge = AuthChallenge.Create(
+            options.Challenge, options.ToJson(), ChallengeType.Registration);
         await _challenges.AddAsync(challenge, ct);
         await _challenges.SaveChangesAsync(ct);
 
         return new RegistrationOptionsResult(
             ChallengeId: challenge.Id,
-            Challenge: Base64Url.Encode(options.Challenge),
+            Challenge: Base64UrlEncoder.Encode(options.Challenge),
             RpId: _config.ServerDomain,
             RpName: _config.ServerName,
-            UserId: Base64Url.Encode(userHandle),
+            UserId: Base64UrlEncoder.Encode(userHandle),
             UserName: req.Username,
             DisplayName: req.Email,
+            RequireResidentKey: true,
             ExcludeCredentials: excludeCredentials
-                .Select(c => new ExcludeCredentialDto(Base64Url.Encode(c.Id)))
+                .Select(c => new ExcludeCredentialDto(Base64UrlEncoder.Encode(c.Id)))
                 .ToList());
-    
+
     }
 
 
@@ -102,44 +112,49 @@ public class PasskeyService : IPasskeyService
         if (!challenge.IsValid())
             throw new InvalidOperationException("Challenge expired or already used.");
 
-        // Reconstruct the raw attestation response from base64url strings
+        // Reconstruct the raw attestation response from base64url strings.
+        // Note: AuthenticatorAttestationRawResponse.Id is a base64url string;
+        //       RawId is the decoded byte[].
         var attestationResponse = new AuthenticatorAttestationRawResponse
         {
-            Id = Base64Url.Decode(req.RawId),
-            RawId = Base64Url.Decode(req.RawId),
-            Response = new AuthenticatorAttestationRawResponse.ResponseData
+            Id = req.RawId,                                        // base64url string
+            RawId = Base64UrlEncoder.DecodeBytes(req.RawId),       // decoded bytes
+            Type = PublicKeyCredentialType.PublicKey,
+            Response = new AuthenticatorAttestationRawResponse.AttestationResponse
             {
-                AttestationObject = Base64Url.Decode(req.AttestationObject),
-                ClientDataJson = Base64Url.Decode(req.ClientDataJSON)
-            },
-            Type = PublicKeyCredentialType.PublicKey
+                AttestationObject = Base64UrlEncoder.DecodeBytes(req.AttestationObject),
+                ClientDataJson = Base64UrlEncoder.DecodeBytes(req.ClientDataJSON)
+            }
         };
 
-        var storedOptions = new CredentialCreateOptions { Challenge = challenge.Challenge };
+        // Restore the full CredentialCreateOptions from JSON stored during step 1.
+        // Fido2NetLib v4 requires the complete options object (Rp, User, PubKeyCredParams,
+        // Challenge, etc.) — constructing a partial object with only Challenge is no longer valid.
+        var storedOptions = CredentialCreateOptions.FromJson(challenge.OptionsJson!);
 
         // Fido2NetLib does the heavy lifting:
         // - verifies the origin matches (prevents phishing)
         // - verifies the rpId hash
         // - verifies the attestation signature
         // - extracts and returns the public key
-        var result = await _fido2.MakeNewCredentialAsync(
-            attestationResponse,
-            storedOptions,
-            async (credentialIdList, _) =>
+        var result = await _fido2.MakeNewCredentialAsync(new MakeNewCredentialParams
+        {
+            AttestationResponse = attestationResponse,
+            OriginalOptions = storedOptions,
+            IsCredentialIdUniqueToUserCallback = async (args, ct) =>
             {
-                // Callback: return false if any credentialId already exists
-                foreach (var id in credentialIdList)
-                    if (await _credentials.FindByCredentialIdAsync(id, ct) is not null)
-                        return false;
-                return true;
-            });
+                // Return false (reject) if the credential ID already exists in the DB
+                return await _credentials.FindByCredentialIdAsync(args.CredentialId, ct) == null;
+            }
+        }, ct);
 
         challenge.MarkUsed();
 
-        // Create user (or find existing one if email was used before)
-        var username = result.Result!.User.Name;
+        // In v4, MakeNewCredentialAsync returns RegisteredPublicKeyCredential directly.
+        // Use result.Id for the credential bytes (not the old result.CredentialId).
+        var username = result.User.Name;
         var user = await _users.FindByUsernameAsync(username, ct)
-                   ?? User.Create(username, result.Result.User.DisplayName);
+                   ?? User.Create(username, result.User.DisplayName);
 
         await _users.AddAsync(user, ct);
         await _users.SaveChangesAsync(ct);
@@ -147,10 +162,11 @@ public class PasskeyService : IPasskeyService
         // Save the credential (public key + ID) for future logins
         var credential = PasskeyCredential.Create(
             userId: user.Id,
-            credentialId: result.Result.CredentialId,
-            publicKey: result.Result.PublicKey,
-            signCount: result.Result.Counter,
-            aaGuid: result.Result.AaGuid.ToString());
+            credentialId: result.Id,
+            publicKey: result.PublicKey,
+            // signCount: storedCred.RecordSuccessfulAssertion(result.Counter);
+            signCount: result.SignCount,
+            aaGuid: result.AaGuid.ToString());
 
         await _credentials.AddAsync(credential, ct);
         await _challenges.SaveChangesAsync(ct);
@@ -182,18 +198,26 @@ public class PasskeyService : IPasskeyService
         }
         // If username is null: discoverable flow — browser shows a picker of all registered passkeys
 
-        var options = _fido2.GetAssertionOptions(allowCredentials, UserVerificationRequirement.Required);
+        // Fido2NetLib v4: GetAssertionOptions is synchronous and uses GetAssertionOptionsParams.
+        // Note the property is AllowedCredentials (not AllowCredentials).
+        var options = _fido2.GetAssertionOptions(new GetAssertionOptionsParams
+        {
+            AllowedCredentials = allowCredentials,
+            UserVerification = UserVerificationRequirement.Required
+        });
 
-        var challenge = AuthChallenge.Create(options.Challenge, ChallengeType.Authentication, userId);
+        // Store full options JSON so we can verify the signature in step 2
+        var challenge = AuthChallenge.Create(
+            options.Challenge, options.ToJson(), ChallengeType.Authentication, userId);
         await _challenges.AddAsync(challenge, ct);
         await _challenges.SaveChangesAsync(ct);
 
         return new AssertionOptionsResult(
             ChallengeId: challenge.Id,
-            Challenge: Base64Url.Encode(options.Challenge),
+            Challenge: Base64UrlEncoder.Encode(options.Challenge),
             RpId: _config.ServerDomain,
             AllowCredentials: allowCredentials
-                .Select(c => new AllowCredentialDto(Base64Url.Encode(c.Id)))
+                .Select(c => new AllowCredentialDto(Base64UrlEncoder.Encode(c.Id)))
                 .ToList());
     }
 
@@ -207,42 +231,50 @@ public class PasskeyService : IPasskeyService
         if (!challenge.IsValid())
             throw new InvalidOperationException("Challenge expired or already used.");
 
-        var credentialId = Base64Url.Decode(req.RawId);
+        // Use DecodeBytes (not Decode) to get the byte[] credential ID needed for DB lookup
+        var credentialId = Base64UrlEncoder.DecodeBytes(req.RawId);
         var storedCred = await _credentials.FindByCredentialIdAsync(credentialId, ct)
             ?? throw new InvalidOperationException("Credential not registered.");
 
         var assertionResponse = new AuthenticatorAssertionRawResponse
         {
-            Id = credentialId,
-            RawId = credentialId,
+            Id = req.RawId,       // base64url string (same as attestation response)
+            RawId = credentialId, // decoded byte[]
             Response = new AuthenticatorAssertionRawResponse.AssertionResponse
             {
-                AuthenticatorData = Base64Url.Decode(req.AuthenticatorData),
-                ClientDataJson = Base64Url.Decode(req.ClientDataJSON),
-                Signature = Base64Url.Decode(req.Signature),
-                UserHandle = req.UserHandle is not null ? Base64Url.Decode(req.UserHandle) : null
+                AuthenticatorData = Base64UrlEncoder.DecodeBytes(req.AuthenticatorData),
+                ClientDataJson = Base64UrlEncoder.DecodeBytes(req.ClientDataJSON),
+                Signature = Base64UrlEncoder.DecodeBytes(req.Signature),
+                UserHandle = req.UserHandle is not null ? Base64UrlEncoder.DecodeBytes(req.UserHandle) : null
             },
             Type = PublicKeyCredentialType.PublicKey
         };
+
+        // Restore the full AssertionOptions from stored JSON
+        var assertionOptions = AssertionOptions.FromJson(challenge.OptionsJson!);
 
         // Fido2NetLib verifies:
         // - the signature against the stored public key
         // - origin and rpId match
         // - user verification flag is set (biometric/PIN was used)
-        var result = await _fido2.MakeAssertionAsync(
-            assertionResponse,
-            new AssertionOptions { Challenge = challenge.Challenge },
-            storedCred.PublicKey,
-            storedCred.SignCount,
-            (args, _) =>
+        // - sign count is greater than stored (replay protection — built into the library)
+        var result = await _fido2.MakeAssertionAsync(new MakeAssertionParams
+        {
+            AssertionResponse = assertionResponse,
+            OriginalOptions = assertionOptions,
+            StoredPublicKey = storedCred.PublicKey,
+            StoredSignatureCounter = storedCred.SignCount,
+            IsUserHandleOwnerOfCredentialIdCallback = async (args, ct) =>
             {
-                // Counter must increase — if it doesn't, this assertion was replayed
-                if (args.StoredCounter > 0 && args.RequestCounter <= args.StoredCounter)
-                    throw new Fido2VerificationException("Replayed assertion detected.");
-                return Task.FromResult(true);
-            });
+                // Verify the user handle in the response actually owns this credential
+                var cred = await _credentials.FindByCredentialIdAsync(args.CredentialId, ct);
+                if (cred == null) return false;
+                return args.UserHandle == null
+                    || cred.UserId.ToByteArray().SequenceEqual(args.UserHandle);
+            }
+        }, ct);
 
-        storedCred.RecordSuccessfulAssertion(result.Counter);
+        storedCred.RecordSuccessfulAssertion(result.SignCount);
         challenge.MarkUsed();
         await _challenges.SaveChangesAsync(ct);
 

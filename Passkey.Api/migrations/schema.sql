@@ -1,4 +1,3 @@
-
 -- ============================================================
 --  Passkey Login — PostgreSQL Schema
 --  Run this against your existing passkey_db database
@@ -48,6 +47,7 @@ CREATE TABLE IF NOT EXISTS auth_challenges (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID        REFERENCES users(id) ON DELETE CASCADE, -- NULL for discoverable logins
     challenge   BYTEA       NOT NULL,   -- random bytes the device must sign
+    options_json TEXT,                  -- full serialized CredentialCreateOptions or AssertionOptions JSON
     type        VARCHAR(20) NOT NULL,   -- 'Registration' or 'Authentication'
     expires_at  TIMESTAMPTZ NOT NULL,   -- NOW() + 5 minutes
     used        BOOLEAN     NOT NULL DEFAULT false, -- true after first use (prevents replay)

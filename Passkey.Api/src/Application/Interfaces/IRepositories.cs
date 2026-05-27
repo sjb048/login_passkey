@@ -1,10 +1,11 @@
-using Passkey.Api.Application.Interfaces;
+
+using Passkey.Api.Application.DTOs;
 using Passkey.Api.Domain.Entities;
 
 namespace Passkey.Api.Application.Interfaces;
 
 public interface IUserRepository
-{Task<User?> FindByIdAsync(Guid id, CancellationToken ct = default);
+    {Task<User?> FindByIdAsync(Guid id, CancellationToken ct = default);
     Task<User?> FindByUsernameAsync(string username, CancellationToken ct = default);
     Task<User?> FindByEmailAsync(string email, CancellationToken ct = default);
     Task AddAsync(User user, CancellationToken ct = default);

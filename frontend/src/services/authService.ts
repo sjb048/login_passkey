@@ -4,7 +4,8 @@ import type {
   RegistrationOptionsResponse,
 } from '../types/auth';
 
-const API = import.meta.env.VITE_API_BASE_URL ?? 'https://localhost:7001/api';
+// const API = import.meta.env.VITE_API_BASE_URL ?? 'https://localhost:7001/api';
+const API = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5029/api';
 
 // ── base64url ↔ ArrayBuffer helpers ──────────────────────────────────────────
 // Used everywhere — defined once here (DRY)

@@ -69,6 +69,7 @@ public class AuthChallengeConfiguration : IEntityTypeConfiguration<AuthChallenge
         b.Property(c => c.Id).HasColumnName("id");
         b.Property(c => c.UserId).HasColumnName("user_id");
         b.Property(c => c.Challenge).HasColumnName("challenge").IsRequired();
+        b.Property(c => c.OptionsJson).HasColumnName("options_json");
         b.Property(c => c.Type).HasColumnName("type").HasConversion<string>();
         b.Property(c => c.ExpiresAt).HasColumnName("expires_at");
         b.Property(c => c.Used).HasColumnName("used");
