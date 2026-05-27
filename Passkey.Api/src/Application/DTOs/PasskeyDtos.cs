@@ -10,7 +10,7 @@ public record CompleteRegistrationRequest(
     string ClientDataJSON,   // base64url — metadata about the ceremony
     string AttestationObject); // base64url — contains the public key
 
-public record BeginAuthenticationRequest(string? Username == null); // null = discoverable (passkey picks account automatically)
+public record BeginAuthenticationRequest(string? Username = null); // null = discoverable (passkey picks account automatically)
 
 public record CompleteAuthenticationRequest(
     Guid ChallengeId,        // links back to the challenge row in DB
