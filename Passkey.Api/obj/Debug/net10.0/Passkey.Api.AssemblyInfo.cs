@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Passkey.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+19529025fe651326d6ff2d031366fea43f06cb5b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6375f2eb85d60c4689df7983742a4abd94ceacf3")]
 [assembly: System.Reflection.AssemblyProductAttribute("Passkey.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Passkey.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
