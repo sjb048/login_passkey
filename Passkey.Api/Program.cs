@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Passkey.Api.Application.Interfaces;
 using Passkey.Api.Application.Services;
+
+using Microsoft.AspNetCore.Diagnostics;
+using Passkey.Api.Application.Exceptions;
 using Passkey.Api.Infrastructure;
 using System.Text;
 
@@ -64,7 +67,7 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
-
+builder.Services.AddControllers();
 // ── 6. CORS ───────────────────────────────────────────────────────────────────
 // Allow requests from the React dev server
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
@@ -72,27 +75,54 @@ builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
      .AllowAnyHeader()
      .AllowAnyMethod()));
 
-builder.Services.AddControllers();
+builder.Services.AddHealthChecks(); 
+
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 // ── 7. Background job: purge expired challenges ────────────────────────────────
 builder.Services.AddHostedService<ChallengePurgeService>();
 
-builder.Services.AddHealthChecks(); 
+
 var app = builder.Build();
 
+app.UseExceptionHandler(errApp =>
+    errApp.Run(async ctx =>
+    {
+        var ex = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
 
-// ── 8. Middleware pipeline (ORDER MATTERS) ──────
+        var (status, message) = ex switch
+        {
+            ConflictException e => (409, e.Message),
+            UnauthorizedAccessException e => (401, e.Message),
+            KeyNotFoundException e => (404, e.Message),
+            ArgumentException e => (400, e.Message),
+            _ => (500, "An unexpected error occurred.")
+        };
+
+        ctx.Response.StatusCode = status;
+        ctx.Response.ContentType = "application/json";
+
+        await ctx.Response.WriteAsJsonAsync(new { error = message });
+    })
+);
+
+app.Use(async (context, next) =>
+{
+    Console.WriteLine($"{context.Request.Method} {context.Request.Path}");
+    await next();
+    Console.WriteLine($"[RES] {context.Response.StatusCode}");
+}); 
+// debug logger first
+if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
-   
-    // Auto-apply migrations on startup in development only
-    // using var scope = app.Services.CreateScope();
-    // await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
 }
 
-// app.UseHttpsRedirection();
+
+app.UseHttpsRedirection();
+app.UseRouting();
 app.UseCors();               // must be before UseAuthentication
 app.UseAuthentication();     // reads JWT from Authorization header
 app.UseAuthorization();      // checks [Authorize] attributes

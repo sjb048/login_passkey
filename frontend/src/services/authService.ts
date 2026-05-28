@@ -44,6 +44,7 @@ export async function completeRegistration(
   options: RegistrationOptionsResponse,
   credential: PublicKeyCredential  // returned by navigator.credentials.create()
 ): Promise<AuthTokenResponse> {
+  
   const response = credential.response as AuthenticatorAttestationResponse;
   const res = await fetch(`${API}/auth/attestation/result`, {
     method: 'POST',

@@ -5,7 +5,7 @@ using Passkey.Api.Application.Interfaces;
 namespace Passkey.Api.Controllers;
 
 [ApiController]
-[Route("api/[[auth]]")]
+[Route("api/auth")] 
 public sealed class PasskeyController(IPasskeyService passkey) : ControllerBase
 {
     [HttpPost("attestation/options")]   // Step 1 of registration

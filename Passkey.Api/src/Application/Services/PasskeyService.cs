@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 
 using Passkey.Api.Application.DTOs;
 using Passkey.Api.Application.Interfaces;
+using Passkey.Api.Application.Exceptions;
 using Passkey.Api.Domain.Entities;
 
 namespace Passkey.Api.Application.Services;
@@ -42,6 +43,11 @@ public sealed class PasskeyService : IPasskeyService
         // Prevent duplicate usernames
         if (await _users.FindByUsernameAsync(req.Username, ct) is not null)
             throw new InvalidOperationException("Username already taken.");
+        
+        // prevent duplicate emails
+        if (await _users.FindByEmailAsync(req.Email, ct) is not null)
+            throw new ConflictException("An account with this email already exists.");
+
 
         // A user handle is a stable opaque identifier for the user (NOT the username)
         // It's stored on the device and returned during discoverable-credential assertions
@@ -103,7 +109,7 @@ public sealed class PasskeyService : IPasskeyService
     // ── REGISTRATION STEP 2 ───────────────────────────────────────────────────
     // Browser calls this after the device signs. We verify and save the credential.
     public async Task<AuthTokenResult> CompleteRegistrationAsync(
-        CompleteRegistrationRequest req, CancellationToken ct = default)
+        CompleteRegistrationRequest req, CancellationToken ct )
     {
         // Retrieve and validate the challenge
         var challenge = await _challenges.FindActiveAsync(req.ChallengeId, ct)
@@ -153,6 +159,13 @@ public sealed class PasskeyService : IPasskeyService
         // In v4, MakeNewCredentialAsync returns RegisteredPublicKeyCredential directly.
         // Use result.Id for the credential bytes (not the old result.CredentialId).
         var username = result.User.Name;
+        var email    = result.User.DisplayName; 
+
+        // ✅ Safety net in case step 1 check was bypassed
+        var existingByEmail = await _users.FindByEmailAsync(email, ct);
+        if (existingByEmail is not null)
+            throw new ConflictException("An account with this email already exists.");
+
         var user = await _users.FindByUsernameAsync(username, ct)
                    ?? User.Create(username, result.User.DisplayName);
 

@@ -24,10 +24,11 @@ export function usePasskey() {
       const credential = await navigator.credentials.create({
         publicKey: {
           challenge: b64urlToBuffer(options.challenge),
-          rp: { id: options.rpId, name: options.rpName },
+          rp: { id: options.rpId, 
+            name: options.rpName },
           user: {
             id: b64urlToBuffer(options.userId),
-            name: options.username,
+            name: options.userName,
             displayName: options.displayName,
           },
           pubKeyCredParams: [
