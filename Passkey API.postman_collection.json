@@ -1,0 +1,205 @@
+{
+  "info": {
+    "_postman_id": "4c7184ba-4cf5-4970-9be2-dc6664e04088",
+    "name": "Passkey API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "5910563"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5029/health",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5029",
+          "path": [
+            "health"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "1. Begin Registration",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('challenge_id', json.challengeId);",
+              "console.log('challengeId saved:', json.challengeId);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"alice\",\n  \"email\": \"alice@example.com\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/attestation/options",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "attestation",
+            "options"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "2. Complete Registration (mock — needs real device data)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"challengeId\": \"{{challenge_id}}\",\n  \"rawId\": \"<base64url from browser>\",\n  \"clientDataJSON\": \"<base64url from browser>\",\n  \"attestationObject\": \"<base64url from browser>\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/attestation/result",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "attestation",
+            "result"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "3. Begin Authentication",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set('challenge_id', json.challengeId);",
+              "console.log('challengeId saved:', json.challengeId);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"alice\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/assertion/options",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "assertion",
+            "options"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "3b. Begin Authentication (discoverable — no username)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": null\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/assertion/options",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "assertion",
+            "options"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "4. Complete Authentication (mock — needs real device data)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"challengeId\": \"{{challenge_id}}\",\n  \"rawId\": \"<base64url from browser>\",\n  \"clientDataJSON\": \"<base64url from browser>\",\n  \"authenticatorData\": \"<base64url from browser>\",\n  \"signature\": \"<base64url from browser>\",\n  \"userHandle\": null\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/auth/assertion/result",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "auth",
+            "assertion",
+            "result"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:5029/api"
+    },
+    {
+      "key": "challenge_id",
+      "value": ""
+    }
+  ]
+}
